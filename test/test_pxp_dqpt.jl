@@ -69,8 +69,12 @@ if isfile(SRC_PATH)
             grow_by = 1,
             grow_steps = 1,
             unit_cell = 2,
+            growth_strategy = :optimal,
+            initial_perturbation = 1.0e-10,
+            perturbation_seed = 7,
         )
         @test maximum(grown.bond_dim) >= 2
+        @test grown.rate[1] == 0.0
     end
 
     @testset "PXPDQPT output helpers" begin

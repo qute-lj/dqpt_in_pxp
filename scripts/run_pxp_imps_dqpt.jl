@@ -10,6 +10,9 @@ function parse_cli(args::Vector{String})
         grow_by = 1,
         grow_steps = 15,
         unit_cell = 2,
+        growth_strategy = :optimal,
+        initial_perturbation = 1.0e-10,
+        perturbation_seed = 1234,
         output_prefix = "pxp_imps_dqpt",
     )
 
@@ -31,6 +34,12 @@ function parse_cli(args::Vector{String})
             cfg = (; cfg..., grow_steps = parse(Int, value))
         elseif key == "--unit-cell"
             cfg = (; cfg..., unit_cell = parse(Int, value))
+        elseif key == "--growth-strategy"
+            cfg = (; cfg..., growth_strategy = Symbol(value))
+        elseif key == "--initial-perturbation"
+            cfg = (; cfg..., initial_perturbation = parse(Float64, value))
+        elseif key == "--perturbation-seed"
+            cfg = (; cfg..., perturbation_seed = parse(Int, value))
         elseif key == "--output-prefix"
             cfg = (; cfg..., output_prefix = value)
         else
@@ -55,6 +64,9 @@ function main(args::Vector{String})
         grow_by = cfg.grow_by,
         grow_steps = cfg.grow_steps,
         unit_cell = cfg.unit_cell,
+        growth_strategy = cfg.growth_strategy,
+        initial_perturbation = cfg.initial_perturbation,
+        perturbation_seed = cfg.perturbation_seed,
     )
 
     tsv_path = joinpath(outdir, cfg.output_prefix * ".tsv")
