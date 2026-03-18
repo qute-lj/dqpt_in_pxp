@@ -45,8 +45,8 @@ function z2_product_state(L::Integer)
     return FiniteMPS(data)
 end
 
-function loschmidt_rate(overlap::Number, L::Integer; floor::Float64 = 1e-30)
-    return -log(max(abs2(overlap), floor)) / L
+function loschmidt_rate(overlap::Number, L::Integer)
+    return -log(abs2(overlap)) / L
 end
 
 function _mid_entropy(psi)

@@ -29,6 +29,8 @@ if isfile(SRC_PATH)
 
         psi0 = PXPDQPT.z2_product_state(L)
         @test length(psi0) == L
+        @test PXPDQPT.loschmidt_rate(0.5 + 0.0im, 4) ≈ -log(0.25) / 4
+        @test isinf(PXPDQPT.loschmidt_rate(0.0 + 0.0im, 4))
 
         result = PXPDQPT.run_pxp_quench(; L = L, dt = 0.05, steps = 2, chi = 4)
         @test length(result.times) == 3
