@@ -18,6 +18,7 @@ if isfile(SRC_PATH)
         @test isdefined(PXPDQPT, :pxp_infinite_hamiltonian)
         @test isdefined(PXPDQPT, :pxp_imps_transfer_eigs)
         @test isdefined(PXPDQPT, :pxp_imps_transfer_init)
+        @test isdefined(PXPDQPT, :suggest_pxp_imps_expansion)
         @test isdefined(PXPDQPT, :z2_product_state)
         @test isdefined(PXPDQPT, :z2_infinite_product_state)
         @test isdefined(PXPDQPT, :loschmidt_rate)
@@ -46,6 +47,14 @@ if isfile(SRC_PATH)
     end
 
     @testset "PXPDQPT infinite behaviors" begin
+        schedule_128 = PXPDQPT.suggest_pxp_imps_expansion(; target_bond_dim = 128, steps = 100)
+        @test schedule_128.expansion_rank == 2
+        @test schedule_128.expansion_steps == 64
+
+        schedule_256 = PXPDQPT.suggest_pxp_imps_expansion(; target_bond_dim = 256, steps = 100)
+        @test schedule_256.expansion_rank == 3
+        @test schedule_256.expansion_steps == 85
+
         H = PXPDQPT.pxp_infinite_hamiltonian()
         @test length(H) == 2
 

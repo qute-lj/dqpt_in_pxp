@@ -15,6 +15,7 @@ export pxp_imps_transfer_init
 export pxp_imps_transfer_matrix
 export pxp_imps_transfer_spectrum
 export pxp_imps_transfer_summary
+export suggest_pxp_imps_expansion
 export run_pxp_quench
 export run_pxp_imps_quench
 export save_result_svg
@@ -228,6 +229,37 @@ function pxp_imps_transfer_summary(
         sector = spectrum.sector,
         krylovdim = spectrum.krylovdim,
         unit_cell = length(psi),
+    )
+end
+
+function suggest_pxp_imps_expansion(;
+    target_bond_dim::Integer,
+    steps::Integer,
+    reach_fraction::Real = 0.85,
+)
+    target_bond_dim >= 1 || throw(ArgumentError("target bond dimension must be positive"))
+    steps >= 1 || throw(ArgumentError("steps must be positive"))
+    0 < reach_fraction <= 1 ||
+        throw(ArgumentError("reach_fraction must lie in the interval (0, 1]"))
+
+    if target_bond_dim == 1
+        return (
+            expansion_rank = 1,
+            expansion_steps = 0,
+            expansion_trscheme = truncrank(1),
+            reach_fraction = Float64(reach_fraction),
+        )
+    end
+
+    target_reach_step = clamp(round(Int, steps * reach_fraction), 1, steps)
+    expansion_rank = max(1, cld(target_bond_dim - 1, target_reach_step))
+    expansion_steps = min(steps, cld(target_bond_dim - 1, expansion_rank))
+
+    return (
+        expansion_rank = expansion_rank,
+        expansion_steps = expansion_steps,
+        expansion_trscheme = truncrank(expansion_rank),
+        reach_fraction = Float64(reach_fraction),
     )
 end
 
