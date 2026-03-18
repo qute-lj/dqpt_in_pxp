@@ -1,0 +1,73 @@
+include(joinpath(@__DIR__, "..", "src", "PXPDQPT.jl"))
+
+using .PXPDQPT
+
+function parse_cli(args::Vector{String})
+    cfg = (
+        dt = 0.05,
+        steps = 120,
+        target_bond_dim = 16,
+        grow_by = 1,
+        grow_steps = 15,
+        unit_cell = 2,
+        output_prefix = "pxp_imps_dqpt",
+    )
+
+    i = 1
+    while i <= length(args)
+        key = args[i]
+        i == length(args) && throw(ArgumentError("missing value for $key"))
+        value = args[i + 1]
+
+        if key == "--dt"
+            cfg = (; cfg..., dt = parse(Float64, value))
+        elseif key == "--steps"
+            cfg = (; cfg..., steps = parse(Int, value))
+        elseif key == "--target-bond-dim"
+            cfg = (; cfg..., target_bond_dim = parse(Int, value))
+        elseif key == "--grow-by"
+            cfg = (; cfg..., grow_by = parse(Int, value))
+        elseif key == "--grow-steps"
+            cfg = (; cfg..., grow_steps = parse(Int, value))
+        elseif key == "--unit-cell"
+            cfg = (; cfg..., unit_cell = parse(Int, value))
+        elseif key == "--output-prefix"
+            cfg = (; cfg..., output_prefix = value)
+        else
+            throw(ArgumentError("unknown argument: $key"))
+        end
+
+        i += 2
+    end
+
+    return cfg
+end
+
+function main(args::Vector{String})
+    cfg = parse_cli(args)
+    outdir = joinpath(@__DIR__, "..", "outputs")
+    mkpath(outdir)
+
+    result = PXPDQPT.run_pxp_imps_quench(;
+        dt = cfg.dt,
+        steps = cfg.steps,
+        target_bond_dim = cfg.target_bond_dim,
+        grow_by = cfg.grow_by,
+        grow_steps = cfg.grow_steps,
+        unit_cell = cfg.unit_cell,
+    )
+
+    tsv_path = joinpath(outdir, cfg.output_prefix * ".tsv")
+    svg_path = joinpath(outdir, cfg.output_prefix * ".svg")
+
+    PXPDQPT.save_result_tsv(result, tsv_path)
+    PXPDQPT.save_result_svg(result, svg_path)
+
+    println("tsv: " * tsv_path)
+    println("svg: " * svg_path)
+    println("final rate: " * string(last(result.rate)))
+    println("max bond dim: " * string(maximum(result.bond_dim)))
+    println("final correlation length: " * string(last(result.correlation_length)))
+end
+
+main(ARGS)

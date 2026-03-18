@@ -5,11 +5,15 @@ using MPSKit
 using TensorKit
 
 export loschmidt_rate
+export loschmidt_density
 export pxp_hamiltonian
+export pxp_infinite_hamiltonian
 export run_pxp_quench
+export run_pxp_imps_quench
 export save_result_svg
 export save_result_tsv
 export z2_product_state
+export z2_infinite_product_state
 
 const SPIN_HALF_SPACE = ℂ^2
 const RANK_ONE_SPACE = ℂ^1
@@ -45,8 +49,30 @@ function z2_product_state(L::Integer)
     return FiniteMPS(data)
 end
 
+function pxp_infinite_hamiltonian(unit_cell::Integer = 2)
+    unit_cell >= 1 || throw(ArgumentError("unit cell must be positive"))
+    local_term = PROJECTOR_ZERO ⊗ SIGMA_X ⊗ PROJECTOR_ZERO
+    H = InfiniteMPOHamiltonian(local_term)
+    return unit_cell == 1 ? H : repeat(H, unit_cell)
+end
+
+function z2_infinite_product_state(unit_cell::Integer = 2)
+    unit_cell >= 1 || throw(ArgumentError("unit cell must be positive"))
+    zero_state = ComplexF64[1.0, 0.0]
+    one_state = ComplexF64[0.0, 1.0]
+    data = [
+        _product_tensor(isodd(i) ? one_state : zero_state) for i in 1:unit_cell
+    ]
+    return InfiniteMPS(data)
+end
+
 function loschmidt_rate(overlap::Number, L::Integer)
     return -log(abs2(overlap)) / L
+end
+
+function loschmidt_density(overlap::Number, unit_cell::Integer = 1)
+    unit_cell >= 1 || throw(ArgumentError("unit cell must be positive"))
+    return -log(abs2(overlap)) / unit_cell
 end
 
 function _mid_entropy(psi)
@@ -57,6 +83,23 @@ end
 function _mid_bond_dim(psi)
     site = max(1, min(length(psi) - 1, cld(length(psi), 2)))
     return dim(right_virtualspace(psi, site))
+end
+
+function _max_bond_dim(psi)
+    return maximum(dim(right_virtualspace(psi, site)) for site in 1:length(psi))
+end
+
+function _correlation_length_value(psi)
+    try
+        values = correlation_length(psi)
+        return real(values isa Number ? values : first(values))
+    catch err
+        if err isa BoundsError
+            # Rank-1 product states have no subleading transfer eigenvalue, so ξ = 0.
+            return 0.0
+        end
+        rethrow()
+    end
 end
 
 function run_pxp_quench(;
@@ -101,23 +144,70 @@ function run_pxp_quench(;
     )
 end
 
+function run_pxp_imps_quench(;
+    dt::Real = 0.05,
+    steps::Integer = 40,
+    target_bond_dim::Integer = 16,
+    grow_by::Integer = 1,
+    grow_steps::Integer = min(steps, max(target_bond_dim - 1, 0)),
+    unit_cell::Integer = 2,
+)
+    steps >= 1 || throw(ArgumentError("steps must be positive"))
+    target_bond_dim >= 1 || throw(ArgumentError("target bond dimension must be positive"))
+    grow_by >= 1 || throw(ArgumentError("grow_by must be positive"))
+    grow_steps >= 0 || throw(ArgumentError("grow_steps must be non-negative"))
+
+    H = pxp_infinite_hamiltonian(unit_cell)
+    psi0 = z2_infinite_product_state(unit_cell)
+    psi = copy(psi0)
+    envs = environments(psi, H)
+
+    times = collect(0.0:Float64(dt):(Float64(dt) * steps))
+    rate = Vector{Float64}(undef, length(times))
+    bond_dim = Vector{Int}(undef, length(times))
+    correlation_len = Vector{Float64}(undef, length(times))
+    energy = Vector{Float64}(undef, length(times))
+
+    for (k, t) in enumerate(times)
+        overlap = dot(psi0, psi)
+        rate[k] = loschmidt_density(overlap, length(psi0))
+        bond_dim[k] = _max_bond_dim(psi)
+        correlation_len[k] = _correlation_length_value(psi)
+        energy[k] = real(expectation_value(psi, H, envs))
+
+        if k < length(times)
+            if k <= grow_steps && bond_dim[k] < target_bond_dim
+                delta = min(grow_by, target_bond_dim - bond_dim[k])
+                # Exact product states are too sparse for stable OptimalExpand on this model.
+                psi = changebonds(psi, RandExpand(; trscheme = truncrank(delta)))
+                envs = environments(psi, H)
+            end
+            psi, envs = timestep(psi, H, t, dt, TDVP(), envs)
+        end
+    end
+
+    return (
+        times = times,
+        rate = rate,
+        bond_dim = bond_dim,
+        correlation_length = correlation_len,
+        energy = energy,
+    )
+end
+
 function save_result_tsv(result, path::AbstractString)
+    fields = collect(propertynames(result))
+    isempty(fields) && throw(ArgumentError("result must provide at least one column"))
+    headers = map(fields) do field
+        return field === :times ? "time" : String(field)
+    end
+    nrows = length(getproperty(result, first(fields)))
+
     open(path, "w") do io
-        println(io, join(["time", "rate", "entropy_mid", "bond_dim_mid", "energy"], '\t'))
-        for i in eachindex(result.times)
-            println(
-                io,
-                join(
-                    (
-                        result.times[i],
-                        result.rate[i],
-                        result.entropy_mid[i],
-                        result.bond_dim_mid[i],
-                        result.energy[i],
-                    ),
-                    '\t',
-                ),
-            )
+        println(io, join(headers, '\t'))
+        for i in 1:nrows
+            row = map(field -> getproperty(result, field)[i], fields)
+            println(io, join(row, '\t'))
         end
     end
     return path
@@ -134,10 +224,18 @@ function _svg_y(value, ymin, ymax, height, top_pad, bottom_pad)
 end
 
 function save_result_svg(result, path::AbstractString; width::Int = 900, height::Int = 540)
-    xmin = minimum(result.times)
-    xmax = maximum(result.times)
-    ymin = minimum(result.rate)
-    ymax = maximum(result.rate)
+    finite_points = [
+        (t, r) for (t, r) in zip(result.times, result.rate) if isfinite(t) && isfinite(r)
+    ]
+    isempty(finite_points) &&
+        throw(ArgumentError("result must contain at least one finite (time, rate) point"))
+
+    xs = first.(finite_points)
+    ys = last.(finite_points)
+    xmin = minimum(xs)
+    xmax = maximum(xs)
+    ymin = minimum(ys)
+    ymax = maximum(ys)
     if ymin == ymax
         ymin -= 1.0
         ymax += 1.0
@@ -154,7 +252,7 @@ function save_result_svg(result, path::AbstractString; width::Int = 900, height:
                 round(_svg_x(t, xmin, xmax, width, left_pad, right_pad); digits = 3),
                 ",",
                 round(_svg_y(r, ymin, ymax, height, top_pad, bottom_pad); digits = 3),
-            ) for (t, r) in zip(result.times, result.rate)
+            ) for (t, r) in finite_points
         ],
         " ",
     )

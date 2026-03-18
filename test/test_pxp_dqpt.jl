@@ -15,9 +15,13 @@ if isfile(SRC_PATH)
     @testset "PXPDQPT API scaffold" begin
         @test isdefined(Main, :PXPDQPT)
         @test isdefined(PXPDQPT, :pxp_hamiltonian)
+        @test isdefined(PXPDQPT, :pxp_infinite_hamiltonian)
         @test isdefined(PXPDQPT, :z2_product_state)
+        @test isdefined(PXPDQPT, :z2_infinite_product_state)
         @test isdefined(PXPDQPT, :loschmidt_rate)
+        @test isdefined(PXPDQPT, :loschmidt_density)
         @test isdefined(PXPDQPT, :run_pxp_quench)
+        @test isdefined(PXPDQPT, :run_pxp_imps_quench)
         @test isdefined(PXPDQPT, :save_result_tsv)
         @test isdefined(PXPDQPT, :save_result_svg)
     end
@@ -37,6 +41,36 @@ if isfile(SRC_PATH)
         @test result.times[1] == 0.0
         @test length(result.rate) == length(result.times)
         @test all(isfinite, result.rate)
+    end
+
+    @testset "PXPDQPT infinite behaviors" begin
+        H = PXPDQPT.pxp_infinite_hamiltonian()
+        @test length(H) == 2
+
+        psi0 = PXPDQPT.z2_infinite_product_state()
+        @test length(psi0) == 2
+        @test PXPDQPT.loschmidt_density(0.5 + 0.0im) ≈ -log(0.25)
+        @test isinf(PXPDQPT.loschmidt_density(0.0 + 0.0im))
+
+        result = PXPDQPT.run_pxp_imps_quench(;
+            dt = 0.05,
+            steps = 1,
+            target_bond_dim = 1,
+            grow_steps = 0,
+            unit_cell = 2,
+        )
+        @test length(result.times) == 2
+        @test result.correlation_length[1] == 0.0
+
+        grown = PXPDQPT.run_pxp_imps_quench(;
+            dt = 0.05,
+            steps = 1,
+            target_bond_dim = 2,
+            grow_by = 1,
+            grow_steps = 1,
+            unit_cell = 2,
+        )
+        @test maximum(grown.bond_dim) >= 2
     end
 
     @testset "PXPDQPT output helpers" begin
