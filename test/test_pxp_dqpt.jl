@@ -16,6 +16,8 @@ if isfile(SRC_PATH)
         @test isdefined(Main, :PXPDQPT)
         @test isdefined(PXPDQPT, :pxp_hamiltonian)
         @test isdefined(PXPDQPT, :pxp_infinite_hamiltonian)
+        @test isdefined(PXPDQPT, :pxp_imps_transfer_eigs)
+        @test isdefined(PXPDQPT, :pxp_imps_transfer_init)
         @test isdefined(PXPDQPT, :z2_product_state)
         @test isdefined(PXPDQPT, :z2_infinite_product_state)
         @test isdefined(PXPDQPT, :loschmidt_rate)
@@ -64,16 +66,22 @@ if isfile(SRC_PATH)
 
         grown = PXPDQPT.run_pxp_imps_quench(;
             dt = 0.05,
-            steps = 1,
+            steps = 2,
             target_bond_dim = 2,
             expansion_steps = 1,
             unit_cell = 2,
             expansion_trscheme = truncrank(1),
             initial_perturbation = 1.0e-10,
             perturbation_seed = 7,
+            return_state = true,
         )
         @test maximum(grown.bond_dim) >= 2
         @test grown.rate[1] == 0.0
+
+        spectrum = PXPDQPT.pxp_imps_transfer_eigs(grown.final_state; num_vals = 2, tol = 1.0e-8)
+        @test length(spectrum.eigenvalues) == 2
+        @test spectrum.converged >= 1
+        @test all(isfinite, abs.(spectrum.eigenvalues))
     end
 
     @testset "PXPDQPT output helpers" begin

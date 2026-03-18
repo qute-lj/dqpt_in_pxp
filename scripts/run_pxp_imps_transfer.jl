@@ -90,6 +90,8 @@ function main(args::Vector{String})
     println("tsv: " * tsv_path)
     println("unit cell: " * string(summary.unit_cell))
     println("correlation length: " * string(summary.correlation_length))
+    println("converged eigenvalues: " * string(summary.converged) * "/" * string(summary.requested))
+    println("residuals: " * string(summary.residuals))
     println("dominant eigenvalues: " * string(summary.eigenvalues))
 end
 

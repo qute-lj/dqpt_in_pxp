@@ -1,6 +1,7 @@
 module PXPDQPT
 
 using DelimitedFiles
+using KrylovKit: eigsolve
 using MPSKit
 using Random
 using TensorKit
@@ -9,6 +10,8 @@ export loschmidt_rate
 export loschmidt_density
 export pxp_hamiltonian
 export pxp_infinite_hamiltonian
+export pxp_imps_transfer_eigs
+export pxp_imps_transfer_init
 export pxp_imps_transfer_matrix
 export pxp_imps_transfer_spectrum
 export pxp_imps_transfer_summary
@@ -141,23 +144,89 @@ function _correlation_length_from_spectrum(values)
     return real(correlation_length(collect(values)))
 end
 
-function pxp_imps_transfer_matrix(psi::InfiniteMPS)
-    return TransferMatrix(psi.AL, psi.AL)
+function pxp_imps_transfer_matrix(above::InfiniteMPS; below::InfiniteMPS = above)
+    return MPSKit.TransferMatrix(above.AL, below.AL)
 end
 
-function pxp_imps_transfer_spectrum(psi::InfiniteMPS; num_vals::Integer = 6, tol = 1.0e-10)
+function pxp_imps_transfer_init(
+    above::InfiniteMPS;
+    below::InfiniteMPS = above,
+    sector = first(sectors(oneunit(left_virtualspace(above, 1)))),
+)
+    return MPSKit.randomize!(
+        similar(
+            above.AL[1],
+            left_virtualspace(below, 1),
+            ℂ[typeof(sector)](sector => 1)' * left_virtualspace(above, 1),
+        ),
+    )
+end
+
+function pxp_imps_transfer_eigs(
+    above::InfiniteMPS;
+    below::InfiniteMPS = above,
+    num_vals::Integer = 6,
+    tol = 1.0e-10,
+    sector = first(sectors(oneunit(left_virtualspace(above, 1)))),
+    krylovdim::Integer = max(20, 2 * num_vals),
+)
     num_vals >= 1 || throw(ArgumentError("num_vals must be positive"))
-    values = collect(transfer_spectrum(psi; num_vals = num_vals, tol = tol))
-    return sort(values; by = abs, rev = true)
+    krylovdim >= num_vals || throw(ArgumentError("krylovdim must be at least num_vals"))
+
+    init = pxp_imps_transfer_init(above; below = below, sector = sector)
+    transferspace = fuse(left_virtualspace(above, 1) * left_virtualspace(below, 1)')
+    requested = min(dim(transferspace, sector), num_vals)
+    requested >= 1 || throw(ArgumentError("requested transfer sector has zero dimension"))
+
+    values, vectors, info = eigsolve(
+        flip(pxp_imps_transfer_matrix(above; below = below)),
+        init,
+        requested,
+        :LM;
+        tol = tol,
+        krylovdim = krylovdim,
+    )
+    order = sortperm(abs.(values); rev = true)
+
+    return (
+        eigenvalues = collect(values[order]),
+        eigenvectors = collect(vectors[order]),
+        converged = info.converged,
+        residuals = collect(info.normres),
+        requested = requested,
+        sector = sector,
+        krylovdim = krylovdim,
+    )
 end
 
-function pxp_imps_transfer_summary(psi::InfiniteMPS; num_vals::Integer = 6, tol = 1.0e-10)
-    values = pxp_imps_transfer_spectrum(psi; num_vals = num_vals, tol = tol)
+function pxp_imps_transfer_spectrum(
+    psi::InfiniteMPS;
+    num_vals::Integer = 6,
+    tol = 1.0e-10,
+    kwargs...,
+)
+    spectrum = pxp_imps_transfer_eigs(psi; num_vals = num_vals, tol = tol, kwargs...)
+    return spectrum.eigenvalues
+end
+
+function pxp_imps_transfer_summary(
+    psi::InfiniteMPS;
+    num_vals::Integer = 6,
+    tol = 1.0e-10,
+    kwargs...,
+)
+    spectrum = pxp_imps_transfer_eigs(psi; num_vals = num_vals, tol = tol, kwargs...)
+    values = spectrum.eigenvalues
     return (
         eigenvalues = values,
         magnitudes = abs.(values),
         phases = angle.(values),
         correlation_length = _correlation_length_from_spectrum(values),
+        converged = spectrum.converged,
+        residuals = spectrum.residuals,
+        requested = spectrum.requested,
+        sector = spectrum.sector,
+        krylovdim = spectrum.krylovdim,
         unit_cell = length(psi),
     )
 end
