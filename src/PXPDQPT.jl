@@ -9,6 +9,9 @@ export loschmidt_rate
 export loschmidt_density
 export pxp_hamiltonian
 export pxp_infinite_hamiltonian
+export pxp_imps_transfer_matrix
+export pxp_imps_transfer_spectrum
+export pxp_imps_transfer_summary
 export run_pxp_quench
 export run_pxp_imps_quench
 export save_result_svg
@@ -132,6 +135,33 @@ function _correlation_length_value(psi)
     end
 end
 
+function _correlation_length_from_spectrum(values)
+    finite_values = [value for value in values if abs(value) < 1 - 1.0e-12]
+    isempty(finite_values) && return 0.0
+    return real(correlation_length(collect(values)))
+end
+
+function pxp_imps_transfer_matrix(psi::InfiniteMPS)
+    return TransferMatrix(psi.AL, psi.AL)
+end
+
+function pxp_imps_transfer_spectrum(psi::InfiniteMPS; num_vals::Integer = 6, tol = 1.0e-10)
+    num_vals >= 1 || throw(ArgumentError("num_vals must be positive"))
+    values = collect(transfer_spectrum(psi; num_vals = num_vals, tol = tol))
+    return sort(values; by = abs, rev = true)
+end
+
+function pxp_imps_transfer_summary(psi::InfiniteMPS; num_vals::Integer = 6, tol = 1.0e-10)
+    values = pxp_imps_transfer_spectrum(psi; num_vals = num_vals, tol = tol)
+    return (
+        eigenvalues = values,
+        magnitudes = abs.(values),
+        phases = angle.(values),
+        correlation_length = _correlation_length_from_spectrum(values),
+        unit_cell = length(psi),
+    )
+end
+
 function run_pxp_quench(;
     L::Integer = 10,
     dt::Real = 0.05,
@@ -184,6 +214,7 @@ function run_pxp_imps_quench(;
     growth_strategy::Symbol = :optimal,
     initial_perturbation::Real = 1.0e-10,
     perturbation_seed::Integer = 1234,
+    return_state::Bool = false,
 )
     steps >= 1 || throw(ArgumentError("steps must be positive"))
     target_bond_dim >= 1 || throw(ArgumentError("target bond dimension must be positive"))
@@ -241,13 +272,17 @@ function run_pxp_imps_quench(;
         end
     end
 
-    return (
+    result = (
         times = times,
         rate = rate,
         bond_dim = bond_dim,
         correlation_length = correlation_len,
         energy = energy,
     )
+    if return_state
+        return (; result..., final_state = psi, initial_state = psi0, hamiltonian = H)
+    end
+    return result
 end
 
 function save_result_tsv(result, path::AbstractString)
