@@ -1,5 +1,6 @@
 include(joinpath(@__DIR__, "..", "src", "PXPDQPT.jl"))
 
+using MPSKit: truncrank
 using .PXPDQPT
 
 function parse_cli(args::Vector{String})
@@ -7,10 +8,9 @@ function parse_cli(args::Vector{String})
         dt = 0.05,
         steps = 120,
         target_bond_dim = 16,
-        grow_by = 1,
-        grow_steps = 15,
+        expansion_rank = 1,
+        expansion_steps = 15,
         unit_cell = 2,
-        growth_strategy = :optimal,
         initial_perturbation = 1.0e-10,
         perturbation_seed = 1234,
         output_prefix = "pxp_imps_dqpt",
@@ -28,14 +28,12 @@ function parse_cli(args::Vector{String})
             cfg = (; cfg..., steps = parse(Int, value))
         elseif key == "--target-bond-dim"
             cfg = (; cfg..., target_bond_dim = parse(Int, value))
-        elseif key == "--grow-by"
-            cfg = (; cfg..., grow_by = parse(Int, value))
-        elseif key == "--grow-steps"
-            cfg = (; cfg..., grow_steps = parse(Int, value))
+        elseif key == "--expansion-rank"
+            cfg = (; cfg..., expansion_rank = parse(Int, value))
+        elseif key == "--expansion-steps"
+            cfg = (; cfg..., expansion_steps = parse(Int, value))
         elseif key == "--unit-cell"
             cfg = (; cfg..., unit_cell = parse(Int, value))
-        elseif key == "--growth-strategy"
-            cfg = (; cfg..., growth_strategy = Symbol(value))
         elseif key == "--initial-perturbation"
             cfg = (; cfg..., initial_perturbation = parse(Float64, value))
         elseif key == "--perturbation-seed"
@@ -61,10 +59,9 @@ function main(args::Vector{String})
         dt = cfg.dt,
         steps = cfg.steps,
         target_bond_dim = cfg.target_bond_dim,
-        grow_by = cfg.grow_by,
-        grow_steps = cfg.grow_steps,
+        expansion_steps = cfg.expansion_steps,
+        expansion_trscheme = truncrank(cfg.expansion_rank),
         unit_cell = cfg.unit_cell,
-        growth_strategy = cfg.growth_strategy,
         initial_perturbation = cfg.initial_perturbation,
         perturbation_seed = cfg.perturbation_seed,
     )

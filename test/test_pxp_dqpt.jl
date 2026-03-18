@@ -56,7 +56,7 @@ if isfile(SRC_PATH)
             dt = 0.05,
             steps = 1,
             target_bond_dim = 1,
-            grow_steps = 0,
+            expansion_steps = 0,
             unit_cell = 2,
         )
         @test length(result.times) == 2
@@ -66,10 +66,9 @@ if isfile(SRC_PATH)
             dt = 0.05,
             steps = 1,
             target_bond_dim = 2,
-            grow_by = 1,
-            grow_steps = 1,
+            expansion_steps = 1,
             unit_cell = 2,
-            growth_strategy = :optimal,
+            expansion_trscheme = truncrank(1),
             initial_perturbation = 1.0e-10,
             perturbation_seed = 7,
         )

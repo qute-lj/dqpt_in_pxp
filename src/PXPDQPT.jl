@@ -208,22 +208,18 @@ function run_pxp_imps_quench(;
     dt::Real = 0.05,
     steps::Integer = 40,
     target_bond_dim::Integer = 16,
-    grow_by::Integer = 1,
-    grow_steps::Integer = min(steps, max(target_bond_dim - 1, 0)),
+    expansion_steps::Integer = min(steps, max(target_bond_dim - 1, 0)),
+    expansion_trscheme = truncrank(1),
     unit_cell::Integer = 2,
-    growth_strategy::Symbol = :optimal,
     initial_perturbation::Real = 1.0e-10,
     perturbation_seed::Integer = 1234,
     return_state::Bool = false,
 )
     steps >= 1 || throw(ArgumentError("steps must be positive"))
     target_bond_dim >= 1 || throw(ArgumentError("target bond dimension must be positive"))
-    grow_by >= 1 || throw(ArgumentError("grow_by must be positive"))
-    grow_steps >= 0 || throw(ArgumentError("grow_steps must be non-negative"))
+    expansion_steps >= 0 || throw(ArgumentError("expansion_steps must be non-negative"))
     initial_perturbation >= 0 ||
         throw(ArgumentError("initial perturbation must be non-negative"))
-    growth_strategy in (:optimal, :random) ||
-        throw(ArgumentError("growth strategy must be :optimal or :random"))
 
     H = pxp_infinite_hamiltonian(unit_cell)
     psi0 = z2_infinite_product_state(unit_cell)
@@ -245,28 +241,24 @@ function run_pxp_imps_quench(;
         energy[k] = real(expectation_value(psi, H, envs))
 
         if k < length(times)
-            if k <= grow_steps && bond_dim[k] < target_bond_dim
-                delta = min(grow_by, target_bond_dim - bond_dim[k])
-                if growth_strategy == :optimal
-                    if !seeded_growth && bond_dim[k] == 1 && initial_perturbation > 0
-                        psi = _perturbed_z2_infinite_product_state(
-                            unit_cell;
-                            perturbation = initial_perturbation,
-                            seed = perturbation_seed,
-                        )
-                        envs = environments(psi, H)
-                        seeded_growth = true
-                    end
-                    psi, envs = changebonds(
-                        psi,
-                        H,
-                        OptimalExpand(; trscheme = truncrank(delta)),
-                        envs,
+            if k <= expansion_steps && bond_dim[k] < target_bond_dim
+                if !seeded_growth && bond_dim[k] == 1 && initial_perturbation > 0
+                    psi = _perturbed_z2_infinite_product_state(
+                        unit_cell;
+                        perturbation = initial_perturbation,
+                        seed = perturbation_seed,
                     )
-                else
-                    psi = changebonds(psi, RandExpand(; trscheme = truncrank(delta)))
                     envs = environments(psi, H)
+                    seeded_growth = true
                 end
+                remaining_rank = target_bond_dim - bond_dim[k]
+                step_trscheme = expansion_trscheme & truncrank(remaining_rank)
+                psi, envs = changebonds(
+                    psi,
+                    H,
+                    OptimalExpand(; trscheme = step_trscheme),
+                    envs,
+                )
             end
             psi, envs = timestep(psi, H, t, dt, TDVP(), envs)
         end
